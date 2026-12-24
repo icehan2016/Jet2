@@ -19,8 +19,17 @@ jobs:
         include:
           - name: windows
             os: windows-latest
+            build: python build.py
+            package: python tools/package.py windows
           - name: macos
             os: macos-14
+            build: python build.py
+            package: python tools/package.py macos
+          # 22.04, so that the release wants no glibc newer than package.py allows
+          - name: linux
+            os: ubuntu-22.04
+            build: python build.py --target x86_64-linux-gnu
+            package: python tools/package.py linux
 
     steps:
       - name: Check out, with Jet2Decomp
@@ -40,8 +49,22 @@ jobs:
           path: .local
           key: ${{ runner.os }}-${{ hashFiles('VERSION', 'build.py', 'tools/*.py') }}
 
+      # SDL3 for the Linux release is built from their source, with a part for every desktop it may run on.
+      - name: Install the Linux build dependencies
+        if: matrix.name == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake ninja-build libx11-dev libxext-dev libxrandr-dev \
+            libxcursor-dev libxi-dev libxfixes-dev libxss-dev libxtst-dev libwayland-dev wayland-protocols \
+            libxkbcommon-dev libdecor-0-dev libpulse-dev libasound2-dev libpipewire-0.3-dev libdrm-dev \
+            libgbm-dev libegl-dev libudev-dev libdbus-1-dev
+
+      - name: Build SDL3 for Linux
+        if: matrix.name == 'linux'
+        run: python tools/sdl3_linux.py
+
       - name: Build
-        run: python build.py
+        run: ${{ matrix.build }}
 
       # A build that only compiled some units still links, so check that every unit made it.
       - name: Check for failed units
@@ -53,14 +76,12 @@ jobs:
             exit 1
           fi
 
-      - name: Upload the game
+      - name: Package
+        run: ${{ matrix.package }}
+
+      - name: Upload the release
         uses: actions/upload-artifact@v4
         with:
           name: jet2-${{ matrix.name }}
           if-no-files-found: error
-          path: |
-            Jet2.exe
-            Jet2
-            SDL3.dll
-            dxcompiler.dll
-            VERSION
+          path: dist/*
