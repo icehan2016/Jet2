@@ -84,7 +84,7 @@ def archive(url, digest, folder=WORK):
     with open(path, 'rb') as f:
         while block := f.read(1 << 22):
             sha.update(block)
-    if sha.hexdigest() != digest:
+    if digest and sha.hexdigest() != digest:
         sys.exit(f'{path} is not the file it should be (its SHA-256 differs): delete it, and look at where its version is set')
     return path
 
@@ -106,6 +106,23 @@ def kept(folder, version, make):
 
 
 def unpack(path, folder, *members, strip=1):
+    if path.suffix == '.zip':
+        # Windows' tar cannot read the folder entries of every zip, so take them apart here
+        import zipfile
+        with zipfile.ZipFile(path) as z:
+            for name in z.namelist():
+                if name.endswith('/'):
+                    continue
+                if members and not any(name == m or name.startswith(m + '/') for m in members):
+                    continue
+                parts = name.split('/')[strip:]
+                if not parts or not parts[-1]:
+                    continue
+                out = folder.joinpath(*parts)
+                out.parent.mkdir(parents=True, exist_ok=True)
+                with z.open(name) as source, open(out, 'wb') as target:
+                    shutil.copyfileobj(source, target)
+        return
     run('tar', '-xf', path, '-C', folder, '--strip-components', strip, *members)
 
 
@@ -130,6 +147,15 @@ def llvm():
             path, top = mingw_archive()
             unpack(path, folder, f'{top}/bin', f'{top}/lib/clang')
             return
+        if sys.platform.startswith('linux'):   # Linux's own release, for a Linux build machine
+            top = f'LLVM-{LLVM}-Linux-X64'
+            programs = ['clang', 'clang++', f'clang-{LLVM.split(".")[0]}', 'lld', 'ld64.lld', 'ld.lld', 'llvm-objcopy', 'llvm-nm',
+                        'llvm-cxxfilt', 'llvm-undname', 'llvm-profdata', 'llvm-cov']
+            path = archive(f'https://github.com/llvm/llvm-project/releases/download/llvmorg-{LLVM}/{top}.tar.xz', None)
+            # libc++ headers and the static libraries come with it on Linux; macOS takes them from its SDK
+            unpack(path, folder, *[f'{top}/bin/{p}' for p in programs], f'{top}/lib/clang', f'{top}/include/c++', f'{top}/lib')
+            path.unlink()
+            return
         top = f'LLVM-{LLVM}-macOS-ARM64'
         # only what the build runs, out of 10 GB. Leave out its libc++ headers, the SDK's know which macOS has what.
         programs = ['clang', 'clang++', f'clang-{LLVM.split(".")[0]}', 'lld', 'ld64.lld', 'ld.lld', 'llvm-objcopy', 'llvm-nm', 'llvm-cxxfilt',
@@ -137,7 +163,7 @@ def llvm():
         path = archive(f'https://github.com/llvm/llvm-project/releases/download/llvmorg-{LLVM}/{top}.tar.xz', LLVM_SHA256)
         unpack(path, folder, *[f'{top}/bin/{p}' for p in programs], f'{top}/lib/clang')
         path.unlink()   # (1.5 GB)
-    return kept(LOCAL / 'llvm', LLVM, make)
+    return kept(LOCAL / 'llvm', f'{LLVM} {sys.platform}', make)   # 换平台就要重下，别用别的系统的
 
 
 def mingw():

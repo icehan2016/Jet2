@@ -323,7 +323,9 @@ OUT = BUILD / 'wide'   # objects and link output
 EXE = ''   # --exe
 JOBS = int(os.environ.get('JOBS', os.cpu_count()))   # parallel compilers
 # Linux headers and libraries, copied from Ubuntu
-SYSROOTS = {'x86_64-linux-gnu': PORT / '.local/sysroot-linux-x64'}
+# 交叉编译用仓库里的 sysroot。在 Linux 上直接编（CI）时没有这个目录，就用系统自己的 /
+LINUX_SYSROOT = PORT / '.local/sysroot-linux-x64'
+SYSROOTS = {'x86_64-linux-gnu': LINUX_SYSROOT if LINUX_SYSROOT.is_dir() else Path('/')}
 # macOS on Apple silicon. Uses Xcode's SDK and translates SSE to NEON with sse2neon (x64/arm64).
 DARWIN = f'arm64-apple-macos{fetch.DEPLOYMENT}'
 # Android on ARM64 with Google's NDK. The game and launcher are libraries of one app (tools/android.py).

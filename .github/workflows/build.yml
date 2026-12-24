@@ -22,9 +22,10 @@ jobs:
             build: python build.py
             package: python tools/package.py windows
           - name: macos
-            # macos-14 是 arm64 机型，私有仓库用不了（报 "configuration ... is not supported"）；
-            # Intel 机型可以，build.py 本来就按 arm64 交叉编译
-            os: macos-13
+            # macos-13 已退役（标签不存在，任务会一直排队）；macos-14/15 是 arm64，私有仓库用不了。
+            # 所以用 Intel 的 macos-15-intel，build.py 本来就按 arm64 交叉编译。
+            # 仓库若是公开的，可以直接换成 macos-14 原生 arm64，快一倍。
+            os: macos-15-intel
             build: python build.py
             package: python tools/package.py macos
           # 22.04, so that the release wants no glibc newer than package.py allows
