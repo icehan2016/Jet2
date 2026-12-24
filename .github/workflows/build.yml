@@ -62,7 +62,9 @@ jobs:
         run: python tools/sdl3_linux.py
 
       - name: Build
-        run: ${{ matrix.build }}
+        shell: bash
+        run: |
+          ${{ matrix.build }} || { echo "=== what failed (first 40 lines) ==="; head -n 40 build/errors.txt 2>/dev/null; exit 1; }
 
       # A build that only compiled some units still links, so check that every unit made it.
       - name: Check for failed units

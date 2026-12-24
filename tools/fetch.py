@@ -168,14 +168,25 @@ def llvm():
         path = archive(f'https://github.com/llvm/llvm-project/releases/download/llvmorg-{LLVM}/{top}.tar.xz', LLVM_SHA256)
         unpack(path, folder, *[f'{top}/bin/{p}' for p in programs], f'{top}/lib/clang')
         path.unlink()   # (1.5 GB)
-    return kept(LOCAL / 'llvm', f'{LLVM} {sys.platform}', make)   # 换平台就要重下，别用别的系统的
+    folder = kept(LOCAL / 'llvm', f'{LLVM} {sys.platform}', make)   # 换平台就要重下，别用别的系统的
+    # The Linux archive's libc++ has no __config_site, and clang's own headers ask for it before anything else
+    # (errno.h does). The defaults are what libc++ was built with, so writing them keeps the ABI.
+    site = folder / 'include/c++/v1/__config_site'
+    if sys.platform.startswith('linux') and not EXE and folder.joinpath('include/c++/v1').is_dir() and not site.exists():
+        site.write_text('#define _LIBCPP_ABI_VERSION 1\n#define _LIBCPP_ABI_NAMESPACE __1\n')
+    return folder
 
 
 def mingw():
     """The Windows sysroot: include, lib, clang's runtime in clang/, and extra programs in bin."""
     def make(folder):
         path, top = mingw_archive()
-        unpack(path, folder, f'{top}/generic-w64-mingw32/include', strip=2)
+        # The Windows zip is laid out for the machine it runs on (include), the macOS tarball for a cross build
+        # (generic-w64-mingw32/include). Asking for the wrong one extracts nothing and every unit misses ctype.h.
+        if EXE:
+            unpack(path, folder, f'{top}/include')
+        else:
+            unpack(path, folder, f'{top}/generic-w64-mingw32/include', strip=2)
         unpack(path, folder, f'{top}/x86_64-w64-mingw32/lib', strip=2)
         unpack(path, folder, f'{top}/lib/clang/{LLVM.split(".")[0]}/lib/windows/libclang_rt.builtins-x86_64.a',
                f'{top}/lib/clang/{LLVM.split(".")[0]}/lib/windows/libclang_rt.profile-x86_64.a',
