@@ -184,13 +184,29 @@ def llvm():
         path.unlink()   # (1.5 GB)
     folder = kept(LOCAL / 'llvm', f'{LLVM} {sys.platform}', make)   # 换平台就要重下，别用别的系统的
     # The Linux archive's libc++ has no __config_site, and clang's own headers stop without it before anything
-    # else (errno.h is the first). These are the values libc++ is built with, so the ABI stays the one it has.
+    # else (errno.h is the first). libc++ reads an unset feature as absent, so what it was built with has to be
+    # spelled out here or there is no std::wstring, no std::chrono::steady_clock and no std::filesystem.
     site = folder / 'include/c++/v1/__config_site'
     if sys.platform.startswith('linux') and not EXE and folder.joinpath('include/c++/v1').is_dir() and not site.exists():
-        site.write_text('#define _LIBCPP_ABI_VERSION 1\n'
-                        '#define _LIBCPP_ABI_NAMESPACE __1\n'
-                        '#define _LIBCPP_HARDENING_MODE_DEFAULT _LIBCPP_HARDENING_MODE_NONE\n'
-                        '#define _LIBCPP_ASSERTION_SEMANTIC_DEFAULT _LIBCPP_ASSERTION_SEMANTIC_IGNORE\n')
+        site.write_text(''.join(f'#define {name} {value}\n' for name, value in (
+            ('_LIBCPP_ABI_VERSION', 1),
+            ('_LIBCPP_ABI_NAMESPACE', '__1'),
+            ('_LIBCPP_HARDENING_MODE_DEFAULT', '_LIBCPP_HARDENING_MODE_NONE'),
+            ('_LIBCPP_ASSERTION_SEMANTIC_DEFAULT', '_LIBCPP_ASSERTION_SEMANTIC_IGNORE'),
+            ('_LIBCPP_HAS_THREADS', 1),
+            ('_LIBCPP_HAS_THREAD_API_PTHREAD', 1),
+            ('_LIBCPP_HAS_THREAD_API_EXTERNAL', 0),
+            ('_LIBCPP_HAS_THREAD_API_WIN32', 0),
+            ('_LIBCPP_HAS_MONOTONIC_CLOCK', 1),
+            ('_LIBCPP_HAS_MUSL_LIBC', 0),
+            ('_LIBCPP_HAS_FILESYSTEM', 1),
+            ('_LIBCPP_HAS_RANDOM_DEVICE', 1),
+            ('_LIBCPP_HAS_LOCALIZATION', 1),
+            ('_LIBCPP_HAS_UNICODE', 1),
+            ('_LIBCPP_HAS_WIDE_CHARACTERS', 1),
+            ('_LIBCPP_HAS_TIME_ZONE_DATABASE', 1),
+            ('_LIBCPP_HAS_VENDOR_AVAILABILITY_ANNOTATIONS', 0),
+        )))
     return folder
 
 
@@ -225,11 +241,15 @@ def for_windows():
     tools = llvm() / 'bin' if EXE else root / 'bin'
     flags = f'--sysroot={root} -resource-dir={root / "clang"}'
     link = '-fuse-ld=lld -rtlib=compiler-rt -unwindlib=libunwind -static'
-    return ['-DCMAKE_SYSTEM_NAME=Windows', '-DCMAKE_SYSTEM_PROCESSOR=AMD64', f'-DCMAKE_C_COMPILER={clang}{EXE}', f'-DCMAKE_CXX_COMPILER={clang}++{EXE}',
-            '-DCMAKE_C_COMPILER_TARGET=x86_64-w64-windows-gnu', '-DCMAKE_CXX_COMPILER_TARGET=x86_64-w64-windows-gnu',
-            f'-DCMAKE_C_FLAGS={flags}', f'-DCMAKE_CXX_FLAGS={flags} -stdlib=libc++', f'-DCMAKE_SHARED_LINKER_FLAGS={link}', f'-DCMAKE_EXE_LINKER_FLAGS={link}',
-            f'-DCMAKE_RC_COMPILER={tools / "llvm-rc"}{EXE}', f'-DCMAKE_RC_FLAGS=-I{root / "include"}', f'-DCMAKE_AR={tools / "llvm-ar"}{EXE}', f'-DCMAKE_RANLIB={tools / "llvm-ranlib"}{EXE}',
-            f'-DCMAKE_FIND_ROOT_PATH={root}', '-DCMAKE_FIND_ROOT_PATH_MODE_PROGRAM=NEVER', '-DCMAKE_FIND_ROOT_PATH_MODE_LIBRARY=ONLY', '-DCMAKE_FIND_ROOT_PATH_MODE_INCLUDE=ONLY']
+    # Forward slashes throughout: cmake writes these into generated files as C strings, where a backslash is an
+    # escape, and D:\a\... is not one it accepts.
+    return [flag.replace('\\', '/') for flag in (
+        '-DCMAKE_SYSTEM_NAME=Windows', '-DCMAKE_SYSTEM_PROCESSOR=AMD64', f'-DCMAKE_C_COMPILER={clang}{EXE}', f'-DCMAKE_CXX_COMPILER={clang}++{EXE}',
+        '-DCMAKE_C_COMPILER_TARGET=x86_64-w64-windows-gnu', '-DCMAKE_CXX_COMPILER_TARGET=x86_64-w64-windows-gnu',
+        f'-DCMAKE_C_FLAGS={flags}', f'-DCMAKE_CXX_FLAGS={flags} -stdlib=libc++', f'-DCMAKE_SHARED_LINKER_FLAGS={link}', f'-DCMAKE_EXE_LINKER_FLAGS={link}',
+        f'-DCMAKE_RC_COMPILER={tools / "llvm-rc"}{EXE}', f'-DCMAKE_RC_FLAGS=-I{root / "include"}', f'-DCMAKE_AR={tools / "llvm-ar"}{EXE}', f'-DCMAKE_RANLIB={tools / "llvm-ranlib"}{EXE}',
+        f'-DCMAKE_FIND_ROOT_PATH={root}', '-DCMAKE_FIND_ROOT_PATH_MODE_PROGRAM=NEVER', '-DCMAKE_FIND_ROOT_PATH_MODE_LIBRARY=ONLY', '-DCMAKE_FIND_ROOT_PATH_MODE_INCLUDE=ONLY',
+    )]
 
 
 def cmake():
