@@ -22,7 +22,9 @@ jobs:
             build: python build.py
             package: python tools/package.py windows
           - name: macos
-            os: macos-14
+            # macos-14 是 arm64 机型，私有仓库用不了（报 "configuration ... is not supported"）；
+            # Intel 机型可以，build.py 本来就按 arm64 交叉编译
+            os: macos-13
             build: python build.py
             package: python tools/package.py macos
           # 22.04, so that the release wants no glibc newer than package.py allows
@@ -85,3 +87,14 @@ jobs:
           name: jet2-${{ matrix.name }}
           if-no-files-found: error
           path: dist/*
+
+      # 失败时把编译器的抱怨留下来，省得翻整页日志
+      - name: Keep what failed
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: logs-${{ matrix.name }}
+          if-no-files-found: ignore
+          path: |
+            build/errors.txt
+            .local/*.log

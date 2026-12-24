@@ -457,9 +457,16 @@ void ScanHd() {
 		if (!entry.is_regular_file(ec)) continue;
 		std::wstring name = entry.path().filename().wstring();
 		if (name.size() < 16) continue;   // <hash> then nothing, a dot or an underscore
-		wchar_t * end = nullptr;
-		uint64_t hash = wcstoull(name.substr(0, 16).c_str(), &end, 16);
-		if (!hash || (end && *end && *end != L'.' && *end != L'_')) continue;
+		uint64_t hash = 0;
+		bool hex = true;
+		for (int k = 0; k < 16; k++) {
+			wchar_t c = name[k];
+			int digit = c >= L'0' && c <= L'9' ? c - L'0' : c >= L'a' && c <= L'f' ? c - L'a' + 10 : c >= L'A' && c <= L'F' ? c - L'A' + 10 : -1;
+			if (digit < 0) { hex = false; break; }
+			hash = hash << 4 | digit;
+		}
+		if (!hex || !hash) continue;
+		if (name.size() > 16 && name[16] != L'.' && name[16] != L'_') continue;
 		DiskSheet & sheet = s_diskSheets[hash];
 		if (sheet.path.empty()) sheet.path = entry.path().wstring();   // 同一个 hash 只认目录里的第一个
 	}
