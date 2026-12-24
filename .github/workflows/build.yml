@@ -1,0 +1,66 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: windows
+            os: windows-latest
+          - name: macos
+            os: macos-14
+
+    steps:
+      - name: Check out, with Jet2Decomp
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      # The tools clang, lld and the headers go in .local and take a while to download.
+      - name: Cache the tools
+        uses: actions/cache@v4
+        with:
+          path: .local
+          key: ${{ runner.os }}-${{ hashFiles('VERSION', 'build.py', 'tools/*.py') }}
+
+      - name: Build
+        run: python build.py
+
+      # A build that only compiled some units still links, so check that every unit made it.
+      - name: Check for failed units
+        shell: bash
+        run: |
+          if [ -f build/errors.txt ]; then
+            echo "These units failed to compile:"
+            cat build/errors.txt
+            exit 1
+          fi
+
+      - name: Upload the game
+        uses: actions/upload-artifact@v4
+        with:
+          name: jet2-${{ matrix.name }}
+          if-no-files-found: error
+          path: |
+            Jet2.exe
+            Jet2
+            SDL3.dll
+            dxcompiler.dll
+            VERSION

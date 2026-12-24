@@ -1,14 +1,16 @@
 // Xbox texture layouts, and the GPU textures made from them. The game may rewrite a texture's memory at any time, so
 // each one in use is hashed once a frame and uploaded again when it changed.
 //
-// HD textures: the pictures in sheets.h are drawn instead of the textures with their hashes. JSRF_TEXDUMP=1 saves
-// every texture the game draws in the texdump folder as <hash>_<width>x<height>_<format>.png.
+// HD textures: the pictures in sheets.h are drawn instead of the textures with their hashes, and so are the PNGs in
+// the hd folder (see ScanHd). JSRF_TEXDUMP=1 saves every texture the game draws in the texdump folder as
+// <hash>_<width>x<height>_<format>.png.
 #include "xd3d.h"
 #include "video.h"
 #include <atomic>
 #include <algorithm>
 #include <climits>
 #include <cmath>
+#include <filesystem>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -432,8 +434,72 @@ static void Dump(const XTextureInfo & info, const uint8_t * data, uint64_t hash)
 	if (!HostPngSave((folder + name).c_str(), pixels.data(), width, height, true)) HostLog("could not save %ls%ls", folder.c_str(), name);
 }
 
+// HD pictures on disk: hd\<hash>.png, or hd\<hash>_<anything>.png, are drawn instead of the ones built in from
+// sheets.h while they're there. A file that changes is read again the next time its texture is asked for, so new
+// glyphs and menus can be tried out without a build. JSRF_HD=0 keeps the built-in pictures only.
+namespace {
+struct DiskSheet {
+	std::wstring path;
+	uintmax_t size = 0;
+	std::filesystem::file_time_type written{};
+	gpu::Texture * texture = nullptr;
+};
+std::unordered_map<uint64_t, DiskSheet> s_diskSheets;
+bool s_hdScanned = false;
+
+void ScanHd() {
+	s_hdScanned = true;
+	if (const char * on = getenv("JSRF_HD")) if (!atoi(on)) return;
+	std::error_code ec;
+	std::filesystem::directory_iterator files(ExecutableFolder() + L"hd\\", ec), last;
+	for (; !ec && files != last; files.increment(ec)) {
+		const std::filesystem::directory_entry & entry = *files;
+		if (!entry.is_regular_file(ec)) continue;
+		std::wstring name = entry.path().filename().wstring();
+		if (name.size() < 16) continue;   // <hash> then nothing, a dot or an underscore
+		wchar_t * end = nullptr;
+		uint64_t hash = wcstoull(name.substr(0, 16).c_str(), &end, 16);
+		if (!hash || (end && *end && *end != L'.' && *end != L'_')) continue;
+		DiskSheet & sheet = s_diskSheets[hash];
+		if (sheet.path.empty()) sheet.path = entry.path().wstring();   // 同一个 hash 只认目录里的第一个
+	}
+}
+
+gpu::Texture * DiskTexture(uint64_t hash) {
+	if (!s_hdScanned) ScanHd();
+	auto found = s_diskSheets.find(hash);
+	if (found == s_diskSheets.end()) return nullptr;
+	DiskSheet & sheet = found->second;
+	std::error_code ec;
+	uintmax_t size = std::filesystem::file_size(sheet.path, ec);
+	std::filesystem::file_time_type written = std::filesystem::last_write_time(sheet.path, ec);
+	if (sheet.texture && size == sheet.size && written == sheet.written) return sheet.texture;
+	std::vector<uint32_t> pixels;
+	UINT width = 0, height = 0;
+	if (!HostPngLoad(sheet.path.c_str(), pixels, width, height)) {
+		HostLog("hd: cannot read %ls", sheet.path.c_str());
+		s_diskSheets.erase(found);
+		return nullptr;
+	}
+	gpu::TextureDesc desc;
+	desc.width = width;
+	desc.height = height;
+	desc.generateMips = true;
+	gpu::SubData initial = { pixels.data(), width * 4, width * height * 4 };
+	sheet.texture = g_gpu->CreateTexture(desc, &initial);
+	sheet.size = size;
+	sheet.written = written;
+	if (sheet.texture) HostLog("hd: %016llx from %ls (%ux%u)", (unsigned long long)hash, sheet.path.c_str(), width, height);
+	return sheet.texture;
+}
+}  // namespace
+
 static bool CreateReplacement(const XTextureInfo & info, uint64_t hash, gpu::Texture *& texture) {
 	if (info.cube || info.volume) return false;
+	if (gpu::Texture * disk = DiskTexture(hash)) {
+		texture = disk;
+		return true;
+	}
 	Sheet * sheet = SheetOf(hash);
 	if (!sheet) return false;
 	texture = sheet->Texture(hash == TITLE_SHEET);   // OnlineTexture uses it too
