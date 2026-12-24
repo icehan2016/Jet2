@@ -72,13 +72,18 @@ def run(*args):
 
 
 def archive(url, digest, folder=WORK):
-    """Downloads a release file to build/fetch and checks its hash."""
+    """Downloads a release file to build/fetch and checks its hash.
+
+    JSRF_MIRROR prefixes the URL, for a proxy: JSRF_MIRROR=https://ghfast.top python3 build.py
+    A file put in build/fetch by hand, with the same name, is used instead of downloading it."""
     path = folder / url.rsplit('/', 1)[1]
     if not path.exists():
         folder.mkdir(parents=True, exist_ok=True)
-        print('downloading', url, flush=True)
+        mirror = (os.environ.get('JSRF_MIRROR') or '').rstrip('/')
+        source = f'{mirror}/{url}' if mirror else url
+        print('downloading', source, flush=True)
         partial = path.with_name(path.name + '.partial')
-        urllib.request.urlretrieve(url, partial)
+        urllib.request.urlretrieve(source, partial)
         partial.replace(path)
     sha = hashlib.sha256()
     with open(path, 'rb') as f:

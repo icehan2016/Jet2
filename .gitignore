@@ -1,0 +1,16 @@
+# What build.py writes, and what tools/fetch.py downloads into .local/
+/Jet2
+/Jet2.exe
+/Jet2_cover
+/Jet2_cover.exe
+/launcher
+/launcher.exe
+/build/
+/.local/
+/libdxcompiler.dylib
+/libdxcompiler.so
+
+# Python and macOS leftovers
+__pycache__/
+*.pyc
+.DS_Store

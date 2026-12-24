@@ -21,18 +21,13 @@ jobs:
             os: windows-latest
             build: python build.py
             package: python tools/package.py windows
-          - name: macos
-            # macos-13 已退役（标签不存在，任务会一直排队）；macos-14/15 是 arm64，私有仓库用不了。
-            # 所以用 Intel 的 macos-15-intel，build.py 本来就按 arm64 交叉编译。
-            # 仓库若是公开的，可以直接换成 macos-14 原生 arm64，快一倍。
-            os: macos-15-intel
-            build: python build.py
-            package: python tools/package.py macos
-          # 22.04, so that the release wants no glibc newer than package.py allows
+          # Linux 用 22.04，release 才不要求高于 package.py 允许的 glibc
           - name: linux
             os: ubuntu-22.04
             build: python build.py --target x86_64-linux-gnu
             package: python tools/package.py linux
+          # macOS 不在这里编：私有仓库拿不到 macOS runner（arm64 只给公开仓库，macos-13 已退役）。
+          # 本机编译见 README「在本机编译 macOS 版」。
 
     steps:
       - name: Check out, with Jet2Decomp

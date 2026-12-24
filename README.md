@@ -75,3 +75,37 @@ The [modding guide](https://github.com/2Jet2Set/Jet2/blob/main/docs/MODDING.md) 
 ## Reporting a problem
 
 Send `jsrf.log` from beside the game. After a crash, send the `-crashed` log from the `logs` folder.
+
+
+## 在本机编译 macOS 版
+
+GitHub Actions 只出 Windows 和 Linux 的包（私有仓库拿不到 macOS runner），macOS 版在自己机器上编。
+
+需要 Xcode 的命令行工具：
+
+```sh
+xcode-select --install      # 已经装过就跳过
+```
+
+然后在这个仓库（`src/Jet2`）里：
+
+```sh
+python3 build.py            # 第一次会下载 LLVM 等工具到 .local，几百 MB，之后复用
+```
+
+产物就在仓库根目录：
+
+- `Jet2` — 游戏本体，`./Jet2` 启动
+- `launcher` — 启动器
+
+想打成可分发的 Release 包（`.app` + tar.gz，含 ad-hoc 签名）：
+
+```sh
+python3 tools/package.py macos      # 出 dist/Jet2-v<版本>-macos.tar.gz
+```
+
+跑之前把 `Jet2`（和 `launcher`）拷到 **`game/` 所在的同一层目录**，也就是平时放游戏资源（`game/`、`mods/`、`hd/`）的那一层，然后 `./Jet2`。
+
+### 改中文字模后
+
+字模 PNG 在 `hd/`，是**编译期**用 `#embed` 编进二进制的，所以改了图要重新 `build.py`。临时试字可以不编译：把 PNG 放到可执行文件旁边的 `hd/` 目录，游戏启动时会优先用磁盘上的那份（`textures.cpp` 的 `ScanHd`），文件名以贴图 hash 开头即可，如 `dec548745d15a0cc_font3.png`；`JSRF_HD=0` 可关掉这个覆盖。
