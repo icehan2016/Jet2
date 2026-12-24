@@ -574,7 +574,11 @@ def link(target, objs):
             r = subprocess.run([*words, '-o', str(obj), str(src)], capture_output=True, text=True, errors='replace')
         if r.returncode:
             obj.unlink(missing_ok=True)
-            return src.name + ':\n' + (r.stdout + r.stderr)[-12000:]
+            # the first error is the one that matters; notes can be megabytes of the same template
+            output = r.stdout + r.stderr
+            if len(output) > 12000:
+                output = output[:8000] + '\n[…]\n' + output[-3000:]
+            return src.name + ':\n' + output
         return obj
 
     with ThreadPoolExecutor(JOBS) as pool:

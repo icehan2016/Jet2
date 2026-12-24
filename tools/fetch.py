@@ -148,7 +148,10 @@ def checkout(source, folder):
     run('git', 'init', '-q', folder)
     run('git', '-C', folder, 'fetch', '-q', '--depth', '1', url, commit)
     run('git', '-C', folder, 'checkout', '-q', '--detach', commit)
-    run('git', '-C', folder, 'submodule', 'update', '-q', '--init', '--recursive', '--depth', '1')
+    # Only when there are any: the command is a shell script, and Windows' minimal PATH has no sh for it (.gitmodules
+    # is the file git itself checks before doing anything)
+    if (folder / '.gitmodules').exists():
+        run('git', '-C', folder, 'submodule', 'update', '-q', '--init', '--recursive', '--depth', '1')
 
 
 def mingw_archive():
