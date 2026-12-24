@@ -62,9 +62,20 @@ def programs(system):
 RELATIVE = [f'-ffile-prefix-map={PORT}=.', f'-ffile-prefix-map={(LOCAL / "llvm").resolve()}=.local/llvm']
 
 
+def git_folders():
+    """Git's own folders, for the parts of it that run as separate programs: git-submodule is a shell script and
+    needs sh.exe, which the minimal PATH above leaves out."""
+    if not EXE: return ''
+    git = shutil.which('git')
+    if not git: return ''
+    root = Path(git).resolve().parent.parent
+    return ''.join(os.pathsep + str(p) for p in (root / 'usr/bin', root / 'bin', root / 'mingw64/bin') if p.is_dir())
+
+
 def run(*args):
     # minimal PATH, since cmake uses whatever it finds there
     env = {**os.environ, 'PATH': os.environ['SystemRoot'] + r'\System32' if EXE else '/usr/bin:/bin:/usr/sbin:/sbin'}
+    if str(args[0]).endswith('git'): env['PATH'] += git_folders()
     r = subprocess.run([str(a) for a in args], capture_output=True, text=True, errors='replace', env=env)
     if r.returncode:
         sys.exit(f'{" ".join(str(a) for a in args[:4])} failed:\n' + (r.stdout + r.stderr)[-4000:])
@@ -169,11 +180,14 @@ def llvm():
         unpack(path, folder, *[f'{top}/bin/{p}' for p in programs], f'{top}/lib/clang')
         path.unlink()   # (1.5 GB)
     folder = kept(LOCAL / 'llvm', f'{LLVM} {sys.platform}', make)   # 换平台就要重下，别用别的系统的
-    # The Linux archive's libc++ has no __config_site, and clang's own headers ask for it before anything else
-    # (errno.h does). The defaults are what libc++ was built with, so writing them keeps the ABI.
+    # The Linux archive's libc++ has no __config_site, and clang's own headers stop without it before anything
+    # else (errno.h is the first). These are the values libc++ is built with, so the ABI stays the one it has.
     site = folder / 'include/c++/v1/__config_site'
     if sys.platform.startswith('linux') and not EXE and folder.joinpath('include/c++/v1').is_dir() and not site.exists():
-        site.write_text('#define _LIBCPP_ABI_VERSION 1\n#define _LIBCPP_ABI_NAMESPACE __1\n')
+        site.write_text('#define _LIBCPP_ABI_VERSION 1\n'
+                        '#define _LIBCPP_ABI_NAMESPACE __1\n'
+                        '#define _LIBCPP_HARDENING_MODE_DEFAULT _LIBCPP_HARDENING_MODE_NONE\n'
+                        '#define _LIBCPP_ASSERTION_SEMANTIC_DEFAULT _LIBCPP_ASSERTION_SEMANTIC_IGNORE\n')
     return folder
 
 
